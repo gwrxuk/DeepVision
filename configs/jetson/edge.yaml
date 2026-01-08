@@ -1,0 +1,61 @@
+# DeepVision Jetson Edge Configuration
+# Optimized configuration for NVIDIA Jetson devices
+
+# Device settings
+device:
+  type: jetson_nano  # jetson_nano, jetson_xavier, jetson_orin
+  power_mode: MAXN   # 5W, 10W, MAXN
+  gpu_frequency: max
+  emc_frequency: max
+
+# Model settings
+model:
+  name: yolov8n
+  engine_path: weights/jetson/yolov8n.engine
+  type: detection
+  precision: fp16
+
+# Camera settings
+camera:
+  source: 0
+  type: csi  # csi, usb, ip
+  resolution: [1280, 720]
+  framerate: 30
+  flip_method: 0  # 0-7 for CSI cameras
+  use_gstreamer: true
+
+# Preprocessing
+preprocessing:
+  input_size: [640, 640]
+  normalize: true
+  letterbox: true
+
+# Inference
+inference:
+  batch_size: 1
+  conf_threshold: 0.3
+  iou_threshold: 0.45
+  max_detections: 50
+
+# Performance optimization
+optimization:
+  use_dla: false  # Use Deep Learning Accelerator (Xavier/Orin)
+  dla_core: 0
+  enable_profiling: false
+  max_workspace_mb: 1024
+
+# Output
+output:
+  display: true
+  display_fps: true
+  save_video: false
+  video_path: outputs/edge_output.mp4
+  stream_enabled: false
+  stream_port: 8554
+
+# GPIO settings (for hardware integration)
+gpio:
+  enabled: false
+  trigger_pin: 7
+  output_pin: 11
+

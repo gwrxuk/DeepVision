@@ -1,0 +1,22 @@
+# DeepVision - Jetson Edge Deployment Dependencies
+# Optimized for NVIDIA Jetson devices
+
+numpy>=1.24.0,<2.0.0
+# OpenCV comes pre-installed on Jetson
+Pillow>=10.0.0
+pyyaml>=6.0.1
+pydantic>=2.0.0
+loguru>=0.7.0
+tqdm>=4.65.0
+psutil>=5.9.0
+
+# Camera and video
+v4l2-python3>=0.3.0
+
+# GPIO and hardware
+Jetson.GPIO>=2.1.0
+
+# Web server (optional)
+flask>=2.3.0
+gunicorn>=21.0.0
+

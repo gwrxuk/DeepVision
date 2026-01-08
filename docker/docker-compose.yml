@@ -1,0 +1,188 @@
+version: '3.8'
+
+services:
+  # Development environment with full tooling
+  deepvision-dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: deepvision:dev
+    container_name: deepvision-dev
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+      - DISPLAY=${DISPLAY:-:0}
+    volumes:
+      - ../:/workspace
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ~/.Xauthority:/root/.Xauthority:rw
+      # Persistent storage for datasets and weights
+      - deepvision-data:/workspace/data
+      - deepvision-weights:/workspace/weights
+      - deepvision-outputs:/workspace/outputs
+    ports:
+      - "8888:8888"  # Jupyter
+      - "8000:8000"  # Inference API
+      - "5000:5000"  # Flask debug
+      - "6006:6006"  # TensorBoard
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    stdin_open: true
+    tty: true
+    command: bash
+
+  # TensorRT optimized inference server
+  deepvision-inference:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.tensorrt
+    image: deepvision:inference
+    container_name: deepvision-inference
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    volumes:
+      - deepvision-weights:/app/weights:ro
+      - deepvision-outputs:/app/outputs
+    ports:
+      - "8001:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  # Training container with distributed support
+  deepvision-train:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: deepvision:dev
+    container_name: deepvision-train
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - NCCL_DEBUG=INFO
+      - MASTER_ADDR=localhost
+      - MASTER_PORT=29500
+    volumes:
+      - ../:/workspace
+      - deepvision-data:/workspace/data
+      - deepvision-weights:/workspace/weights
+      - deepvision-outputs:/workspace/outputs
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    shm_size: '16gb'
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    command: >
+      python scripts/train.py
+      --config configs/training.yaml
+      --distributed
+
+  # Jupyter Lab for experimentation
+  deepvision-jupyter:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: deepvision:dev
+    container_name: deepvision-jupyter
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - JUPYTER_TOKEN=deepvision
+    volumes:
+      - ../:/workspace
+      - deepvision-data:/workspace/data
+      - deepvision-weights:/workspace/weights
+    ports:
+      - "8889:8888"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    command: >
+      jupyter lab
+      --ip=0.0.0.0
+      --port=8888
+      --no-browser
+      --allow-root
+      --NotebookApp.token='deepvision'
+
+  # Redis for caching and task queue
+  redis:
+    image: redis:7-alpine
+    container_name: deepvision-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+
+  # Celery worker for async processing
+  deepvision-worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: deepvision:dev
+    container_name: deepvision-worker
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    volumes:
+      - ../:/workspace
+      - deepvision-data:/workspace/data
+      - deepvision-weights:/workspace/weights
+      - deepvision-outputs:/workspace/outputs
+    depends_on:
+      - redis
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    command: celery -A src.tasks worker --loglevel=info
+
+volumes:
+  deepvision-data:
+    driver: local
+  deepvision-weights:
+    driver: local
+  deepvision-outputs:
+    driver: local
+  redis-data:
+    driver: local
+
+networks:
+  default:
+    name: deepvision-network
+

@@ -1,0 +1,62 @@
+# DeepVision Jetson Nano Edge Deployment Container
+# Optimized for NVIDIA Jetson devices (Nano, Xavier, Orin)
+
+FROM nvcr.io/nvidia/l4t-pytorch:r35.2.1-pth2.0-py3
+
+LABEL maintainer="DeepVision Team"
+LABEL version="1.0"
+LABEL description="Edge Deployment Container for NVIDIA Jetson"
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+
+# Jetson-specific CUDA settings
+ENV CUDA_HOME=/usr/local/cuda
+ENV PATH=${CUDA_HOME}/bin:${PATH}
+ENV LD_LIBRARY_PATH=${CUDA_HOME}/lib64:${LD_LIBRARY_PATH}
+
+# Install dependencies optimized for Jetson
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3-opencv \
+    libopencv-dev \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    v4l-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy Jetson-specific requirements
+COPY requirements-jetson.txt /app/
+RUN pip3 install --no-cache-dir -r requirements-jetson.txt
+
+# Install TensorRT for Jetson (already included in base image)
+# Additional optimization packages
+RUN pip3 install pycuda
+
+# Copy application code
+COPY src/inference/ /app/inference/
+COPY src/processing/ /app/processing/
+COPY src/deployment/jetson/ /app/deployment/
+COPY src/utils/ /app/utils/
+COPY configs/jetson/ /app/configs/
+COPY weights/jetson/ /app/weights/
+
+# Create directories
+RUN mkdir -p /app/outputs /app/logs
+
+# Set up camera access
+ENV DISPLAY=:0
+
+# Performance tuning for Jetson
+# Enable maximum performance mode
+RUN echo '#!/bin/bash\n\
+nvpmodel -m 0 2>/dev/null || true\n\
+jetson_clocks 2>/dev/null || true\n\
+exec "$@"' > /entrypoint.sh && chmod +x /entrypoint.sh
+
+EXPOSE 8000 5000
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["python3", "-m", "inference.edge_inference", "--config", "configs/edge.yaml"]
+
